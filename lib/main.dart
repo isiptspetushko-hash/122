@@ -1,62 +1,57 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
-import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/router.dart';
-import 'repositories/band_member_repository.dart';
-import 'repositories/merch_repository.dart';
+import 'repositories/catalog_store.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
   usePathUrlStrategy();
-  runApp(const MusicBandApp());
+  final prefs = await SharedPreferences.getInstance();
+  runApp(MusicBandApp(preferences: prefs));
 }
 
 class MusicBandApp extends StatefulWidget {
-  const MusicBandApp({super.key});
+  const MusicBandApp({super.key, this.preferences});
+  final SharedPreferences? preferences;
 
   @override
   State<MusicBandApp> createState() => _MusicBandAppState();
 }
 
 class _MusicBandAppState extends State<MusicBandApp> {
-  late final InMemoryBandMemberRepository membersRepository;
-  late final InMemoryMerchRepository merchRepository;
-  late final router = createRouter();
+  late final store = CatalogStore(widget.preferences);
+  late final router = createRouter(store);
 
   @override
-  void initState() {
-    super.initState();
-    membersRepository = InMemoryBandMemberRepository();
-    merchRepository = InMemoryMerchRepository();
+  void dispose() {
+    router.dispose();
+    store.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return MultiProvider(
-      providers: [
-        Provider<BandMemberRepository>.value(value: membersRepository),
-        Provider<MerchRepository>.value(value: merchRepository),
-      ],
-      child: MaterialApp.router(
-        debugShowCheckedModeBanner: false,
-        title: 'Band Desk',
-        theme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF355E3B)),
-          scaffoldBackgroundColor: const Color(0xFFF7F8F3),
-          useMaterial3: true,
-          inputDecorationTheme: const InputDecorationTheme(
-            border: OutlineInputBorder(),
-            filled: true,
-            fillColor: Colors.white,
-          ),
-          cardTheme: const CardThemeData(
-            elevation: 0,
-            color: Colors.white,
-            margin: EdgeInsets.zero,
-          ),
+    return MaterialApp.router(
+      debugShowCheckedModeBanner: false,
+      title: 'Band Desk',
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF355E3B)),
+        scaffoldBackgroundColor: const Color(0xFFF7F8F3),
+        useMaterial3: true,
+        inputDecorationTheme: const InputDecorationTheme(
+          border: OutlineInputBorder(),
+          filled: true,
+          fillColor: Colors.white,
         ),
-        routerConfig: router,
+        cardTheme: const CardThemeData(
+          elevation: 0,
+          color: Colors.white,
+          margin: EdgeInsets.zero,
+        ),
       ),
+      routerConfig: router,
     );
   }
 }

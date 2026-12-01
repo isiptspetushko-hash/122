@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../models/catalog_record.dart';
+
 class CatalogScaffold extends StatelessWidget {
   const CatalogScaffold({
     super.key,
@@ -12,8 +14,16 @@ class CatalogScaffold extends StatelessWidget {
   final String title;
   final Widget child;
 
+  static const _icons = [
+    Icons.storefront_outlined,
+    Icons.groups_outlined,
+    Icons.album_outlined,
+    Icons.library_music_outlined,
+    Icons.event_outlined,
+  ];
+
   void _go(BuildContext context, int i) =>
-      context.go(i == 0 ? '/merch' : '/members');
+      context.go(CatalogKind.values[i].route);
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -60,17 +70,12 @@ class CatalogScaffold extends StatelessWidget {
                   selectedIndex: index,
                   onDestinationSelected: (i) => _go(context, i),
                   labelType: NavigationRailLabelType.all,
-                  destinations: const [
-                    NavigationRailDestination(
-                      icon: Icon(Icons.storefront_outlined),
-                      selectedIcon: Icon(Icons.storefront),
-                      label: Text('Мерч'),
-                    ),
-                    NavigationRailDestination(
-                      icon: Icon(Icons.groups_outlined),
-                      selectedIcon: Icon(Icons.groups),
-                      label: Text('Состав'),
-                    ),
+                  destinations: [
+                    for (final kind in CatalogKind.values)
+                      NavigationRailDestination(
+                        icon: Icon(_icons[kind.index]),
+                        label: Text(kind.label),
+                      ),
                   ],
                 ),
               Expanded(child: content),
@@ -82,17 +87,14 @@ class CatalogScaffold extends StatelessWidget {
             : NavigationBar(
                 selectedIndex: index,
                 onDestinationSelected: (i) => _go(context, i),
-                destinations: const [
-                  NavigationDestination(
-                    icon: Icon(Icons.storefront_outlined),
-                    selectedIcon: Icon(Icons.storefront),
-                    label: 'Мерч',
-                  ),
-                  NavigationDestination(
-                    icon: Icon(Icons.groups_outlined),
-                    selectedIcon: Icon(Icons.groups),
-                    label: 'Состав группы',
-                  ),
+                labelBehavior:
+                    NavigationDestinationLabelBehavior.onlyShowSelected,
+                destinations: [
+                  for (final kind in CatalogKind.values)
+                    NavigationDestination(
+                      icon: Icon(_icons[kind.index]),
+                      label: kind.label,
+                    ),
                 ],
               ),
       );
