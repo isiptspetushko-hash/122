@@ -1,33 +1,35 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
+import 'core/api_client.dart';
 import 'core/router.dart';
+import 'repositories/api_catalog_repository.dart';
 import 'repositories/catalog_store.dart';
 
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
   usePathUrlStrategy();
-  final prefs = await SharedPreferences.getInstance();
-  runApp(MusicBandApp(preferences: prefs));
+  runApp(const MusicBandApp());
 }
 
 class MusicBandApp extends StatefulWidget {
-  const MusicBandApp({super.key, this.preferences});
-  final SharedPreferences? preferences;
+  const MusicBandApp({super.key, this.store});
+  final CatalogStore? store;
 
   @override
   State<MusicBandApp> createState() => _MusicBandAppState();
 }
 
 class _MusicBandAppState extends State<MusicBandApp> {
-  late final store = CatalogStore(widget.preferences);
+  late final bool _ownsStore = widget.store == null;
+  late final store =
+      widget.store ?? CatalogStore(ApiCatalogRepository(buildDio()));
   late final router = createRouter(store);
 
   @override
   void dispose() {
     router.dispose();
-    store.dispose();
+    if (_ownsStore) store.dispose();
     super.dispose();
   }
 

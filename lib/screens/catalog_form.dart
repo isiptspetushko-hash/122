@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -35,18 +37,41 @@ class CatalogForm extends StatefulWidget {
 
 class _CatalogFormState extends State<CatalogForm> {
   final _form = GlobalKey<FormState>();
-  late final CatalogRecord? _record = widget.store.find(widget.kind, widget.id);
-  late final _values = <String, Object?>{...?_record?.values};
+  CatalogRecord? _record;
+  final _values = <String, Object?>{};
   late final Future<bool> Function() _exitCheck = _confirmExit;
   final _errors = <String, String>{};
   bool _dirty = false;
   bool _saving = false;
+  bool _loading = true;
   Future<bool>? _exitDialog;
 
   @override
   void initState() {
     super.initState();
+    _record = widget.store.find(widget.kind, widget.id);
+    _values.addAll({...?_record?.values});
     widget.guard.checks[widget.path] = _exitCheck;
+    unawaited(_prepare());
+  }
+
+  Future<void> _prepare() async {
+    try {
+      await widget.store.loadReferences();
+      if (widget.id case final id?) {
+        final loaded = await widget.store.ensureRecord(widget.kind, id);
+        if (!_dirty && loaded != null) {
+          _record = loaded;
+          _values
+            ..clear()
+            ..addAll(loaded.values);
+        }
+      }
+    } catch (error) {
+      if (mounted) _showError('$error');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   @override
@@ -121,7 +146,10 @@ class _CatalogFormState extends State<CatalogForm> {
       context.go(widget.returnTo);
     } on CatalogException catch (error) {
       if (!mounted) return;
-      if (error.field case final field?) {
+      if (error.fieldErrors.isNotEmpty) {
+        setState(() => _errors.addAll(error.fieldErrors));
+        _form.currentState!.validate();
+      } else if (error.field case final field?) {
         setState(() => _errors[field] = error.message);
       } else {
         _showError(error.message);
@@ -151,7 +179,9 @@ class _CatalogFormState extends State<CatalogForm> {
           leading: BackButton(onPressed: () => context.go(widget.returnTo)),
           title: Text(editing ? 'Редактирование записи' : 'Новая запись'),
         ),
-        body: editing && (_record == null || _record.isDeleted)
+        body: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : editing && (_record == null || _record!.isDeleted)
             ? const Center(child: Text('Запись недоступна для редактирования'))
             : SafeArea(
                 child: Align(

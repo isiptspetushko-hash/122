@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -5,7 +7,7 @@ import '../models/catalog_record.dart';
 import '../repositories/catalog_store.dart';
 import 'catalog_screen.dart';
 
-class CatalogDetail extends StatelessWidget {
+class CatalogDetail extends StatefulWidget {
   const CatalogDetail({
     super.key,
     required this.store,
@@ -17,6 +19,32 @@ class CatalogDetail extends StatelessWidget {
   final CatalogKind kind;
   final int id;
   final Uri uri;
+
+  @override
+  State<CatalogDetail> createState() => _CatalogDetailState();
+}
+
+class _CatalogDetailState extends State<CatalogDetail> {
+  CatalogStore get store => widget.store;
+  CatalogKind get kind => widget.kind;
+  int get id => widget.id;
+  Uri get uri => widget.uri;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_prepare());
+  }
+
+  Future<void> _prepare() async {
+    try {
+      await store.loadReferences();
+      await store.ensureRecord(kind, id);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
 
   String _route(String path) => Uri(
     path: path,
@@ -34,7 +62,9 @@ class CatalogDetail extends StatelessWidget {
           leading: BackButton(onPressed: () => context.go(_route(kind.route))),
           title: Text(kind.singular),
         ),
-        body: row == null
+        body: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : row == null
             ? const Center(child: Text('Запись не найдена'))
             : Center(
                 child: ConstrainedBox(

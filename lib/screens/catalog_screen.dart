@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../models/catalog_record.dart';
 import '../repositories/catalog_store.dart';
+import '../state/load_status.dart';
 import '../widgets/catalog_scaffold.dart';
 import '../widgets/catalog_widgets.dart';
 
@@ -48,10 +51,42 @@ class CatalogScreen extends StatefulWidget {
 class _CatalogScreenState extends State<CatalogScreen> {
   final _selected = <int>{};
   bool _busy = false;
+  Timer? _searchTimer;
   CatalogStore get store => widget.store;
   CatalogKind get kind => widget.kind;
   Map<String, String> get q => widget.uri.queryParameters;
   List<FieldSpec> get fields => catalogFields[kind]!;
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleLoad();
+  }
+
+  @override
+  void didUpdateWidget(covariant CatalogScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.kind != widget.kind || oldWidget.uri != widget.uri) {
+      _scheduleLoad();
+    }
+  }
+
+  void _scheduleLoad({bool force = false}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _load(force: force);
+    });
+  }
+
+  void _load({bool force = false}) {
+    unawaited(store.loadReferences().catchError((_) {}));
+    unawaited(store.load(kind, q, force: force));
+  }
+
+  @override
+  void dispose() {
+    _searchTimer?.cancel();
+    super.dispose();
+  }
 
   String _route(String suffix) => Uri(
     path: '${kind.route}$suffix',
@@ -123,7 +158,6 @@ class _CatalogScreenState extends State<CatalogScreen> {
           visibleFields.where((field) => field.key == sort.first).firstOrNull ??
           visibleFields.first;
       final ascending = sort.last != 'desc';
-      final needle = (q['search'] ?? '').trim().toLowerCase();
       final choiceFields = fields.where(
         (field) =>
             field.type == FieldType.choice || field.type == FieldType.link,
@@ -135,57 +169,12 @@ class _CatalogScreenState extends State<CatalogScreen> {
         CatalogKind.tracks => {'durationSeconds': 'duration'},
         CatalogKind.concerts => {'ticketPrice': 'price'},
       };
-      final rows =
-          store.all(kind, includeDeleted: deleted).where((row) {
-            if (needle.isNotEmpty &&
-                !fields.any(
-                  (field) =>
-                      field.type != FieldType.links &&
-                      recordValue(
-                        store,
-                        field,
-                        row,
-                      ).toLowerCase().contains(needle),
-                )) {
-              return false;
-            }
-            for (final field in choiceFields) {
-              if (q[field.key] case final value?
-                  when value.isNotEmpty && row.string(field.key) != value) {
-                return false;
-              }
-            }
-            for (final entry in ranges.entries) {
-              final value = row[entry.key] as int? ?? 0;
-              final from = int.tryParse(q['${entry.value}From'] ?? '');
-              final to = int.tryParse(q['${entry.value}To'] ?? '');
-              if ((from != null && value < from) ||
-                  (to != null && value > to)) {
-                return false;
-              }
-            }
-            return true;
-          }).toList()..sort((a, b) {
-            final x = a[sortField.key];
-            final y = b[sortField.key];
-            final result =
-                sortField.type == FieldType.number && x is int && y is int
-                ? x.compareTo(y)
-                : recordValue(store, sortField, a).toLowerCase().compareTo(
-                    recordValue(store, sortField, b).toLowerCase(),
-                  );
-            return result == 0
-                ? a.id.compareTo(b.id)
-                : ascending
-                ? result
-                : -result;
-          });
-      final requestedSize = int.tryParse(q['size'] ?? '');
-      final size = [10, 25, 50].contains(requestedSize) ? requestedSize! : 10;
-      final pages = rows.isEmpty ? 1 : (rows.length / size).ceil();
-      final page = (int.tryParse(q['page'] ?? '') ?? 1).clamp(1, pages);
-      final shown = rows.skip((page - 1) * size).take(size);
-      final selected = shown
+      final result = store.page(kind);
+      final rows = result.items;
+      final size = result.size;
+      final pages = result.totalPages;
+      final page = result.page;
+      final selected = rows
           .where((row) => !row.isDeleted && _selected.contains(row.id))
           .map((row) => row.id)
           .toSet();
@@ -220,6 +209,11 @@ class _CatalogScreenState extends State<CatalogScreen> {
                           icon: const Icon(Icons.add),
                           label: const Text('Добавить'),
                         ),
+                        IconButton(
+                          tooltip: 'Обновить с сервера',
+                          onPressed: () => _load(force: true),
+                          icon: const Icon(Icons.refresh),
+                        ),
                         SizedBox(
                           width: 235,
                           child: TextFormField(
@@ -232,6 +226,17 @@ class _CatalogScreenState extends State<CatalogScreen> {
                               isDense: true,
                             ),
                             textInputAction: TextInputAction.search,
+                            onChanged: (value) {
+                              _searchTimer?.cancel();
+                              _searchTimer = Timer(
+                                const Duration(milliseconds: 350),
+                                () {
+                                  if (mounted) {
+                                    _update({'search': value.trim()});
+                                  }
+                                },
+                              );
+                            },
                             onFieldSubmitted: (value) =>
                                 _update({'search': value.trim()}),
                           ),
@@ -288,7 +293,30 @@ class _CatalogScreenState extends State<CatalogScreen> {
                 ),
                 const Divider(height: 1),
                 Expanded(
-                  child: rows.isEmpty
+                  child: store.status(kind) == LoadStatus.loading
+                      ? const Center(child: CircularProgressIndicator())
+                      : store.status(kind) == LoadStatus.error
+                      ? Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.cloud_off_outlined, size: 48),
+                              const SizedBox(height: 12),
+                              Text(
+                                store.error(kind) ??
+                                    'Не удалось загрузить данные',
+                                textAlign: TextAlign.center,
+                              ),
+                              const SizedBox(height: 12),
+                              FilledButton.icon(
+                                onPressed: () => _load(force: true),
+                                icon: const Icon(Icons.refresh),
+                                label: const Text('Повторить'),
+                              ),
+                            ],
+                          ),
+                        )
+                      : rows.isEmpty
                       ? const Center(
                           child: Text('По заданным условиям записи не найдены'),
                         )
@@ -298,7 +326,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                               return ListView(
                                 padding: const EdgeInsets.all(8),
                                 children: [
-                                  for (final row in shown)
+                                  for (final row in rows)
                                     ListTile(
                                       leading: row.isDeleted
                                           ? const Icon(Icons.delete_outline)
@@ -352,7 +380,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                                     const DataColumn(label: Text('Действия')),
                                   ],
                                   rows: [
-                                    for (final row in shown)
+                                    for (final row in rows)
                                       DataRow(
                                         cells: [
                                           DataCell(
@@ -403,7 +431,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                 Pager(
                   page: page,
                   totalPages: pages,
-                  total: rows.length,
+                  total: result.total,
                   size: size,
                   onPage: (value) => _update({'page': '$value'}),
                   onSize: (value) => _update({'size': '$value'}),

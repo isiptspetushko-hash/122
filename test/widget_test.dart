@@ -2,6 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:music_band_catalog/main.dart';
+import 'package:music_band_catalog/repositories/catalog_store.dart';
+
+import 'support/fake_catalog_repository.dart';
+
+MusicBandApp testApp() =>
+    MusicBandApp(store: CatalogStore(FakeCatalogRepository()));
 
 void main() {
   testWidgets('смена альбома исключает прежних участников из формы концерта', (
@@ -9,7 +15,7 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(const MusicBandApp());
+    await tester.pumpWidget(testApp());
     await tester.pumpAndSettle();
     GoRouter.of(tester.element(find.text('Добавить'))).go('/concerts/1/edit');
     await tester.pumpAndSettle();
@@ -32,7 +38,7 @@ void main() {
 
   testWidgets('открывается каталог мерча', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1440, 900));
-    await tester.pumpWidget(const MusicBandApp());
+    await tester.pumpWidget(testApp());
     await tester.pumpAndSettle();
     expect(find.text('Мерч музыкальной группы'), findsOneWidget);
     expect(find.text('Поиск по товару или артикулу'), findsOneWidget);
@@ -44,7 +50,7 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1440, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(const MusicBandApp());
+    await tester.pumpWidget(testApp());
     await tester.pumpAndSettle();
     await tester.tap(find.text('Добавить'));
     await tester.pumpAndSettle();
